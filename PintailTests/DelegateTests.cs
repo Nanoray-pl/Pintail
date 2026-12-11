@@ -99,6 +99,31 @@ namespace Nanoray.Pintail.Tests
             }
         }
 
+        public sealed class HandlerProvider(Action handler)
+        {
+            public Action GetHandler() => handler;
+        }
+
+        public interface IHandlerProvider
+        {
+            EventHandler GetHandler();
+        }
+
+        public delegate void EventHandler();
+
+        public sealed class EventSource
+        {
+            public event EventHandler? Changed;
+
+            public void RemoveHandler(EventHandler handler) => this.Changed -= handler;
+            public void Fire() => this.Changed?.Invoke();
+        }
+
+        public interface IEventSource
+        {
+            void RemoveHandler(Action handler);
+        }
+
         private ProxyManager<Nothing> CreateProxyManager(ProxyManagerConfiguration<Nothing>? configuration = null)
         {
             var assemblyBuilder = AssemblyBuilder.DefineDynamicAssembly(new AssemblyName($"Nanoray.Pintail.Proxies, Version={this.GetType().Assembly.GetName().Version}, Culture=neutral"), AssemblyBuilderAccess.Run);
@@ -137,6 +162,25 @@ namespace Nanoray.Pintail.Tests
             Assert.IsFalse(api.RemoveHandler(api.GetOtherHandler()));
             Assert.IsTrue(api.RemoveHandler(api.GetHandler()));
             Assert.IsFalse(api.RemoveHandler(api.GetHandler()));
+        }
+
+        [Test]
+        public void TestDelegateCanBeRemovedThroughDifferentProxyPaths([Values] ProxyManagerInputMappingBehavior inputMappingBehavior, [Values] ProxyManagerProxyPrepareBehavior prepareBehavior)
+        {
+            var manager = this.CreateProxyManager(prepareBehavior, inputMappingBehavior);
+            int calls = 0;
+            Action handler = () => calls++;
+            var provider = manager.ObtainProxy<IHandlerProvider>(new HandlerProvider(handler));
+            var source = new EventSource();
+            var proxy = manager.ObtainProxy<IEventSource>(source);
+
+            source.Changed += provider.GetHandler();
+            source.Fire();
+            Assert.AreEqual(1, calls);
+
+            proxy.RemoveHandler(handler);
+            source.Fire();
+            Assert.AreEqual(1, calls);
         }
 
         [Test]

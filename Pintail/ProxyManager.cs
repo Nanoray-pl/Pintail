@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection.Emit;
 
 namespace Nanoray.Pintail
@@ -15,6 +16,7 @@ namespace Nanoray.Pintail
         internal readonly ProxyManagerConfiguration<Context> Configuration;
         private readonly Dictionary<ProxyInfo<Context>, IProxyFactory<Context>> Factories = new();
         private readonly ConcurrentDictionary<string, List<Type>> InterfaceMappabilityCache = new();
+        private readonly Dictionary<DelegateTypePair, bool> DelegateSignatureMatches = new();
         private readonly Dictionary<ProxyInfo<Context>, Exception> FailedProxyTypeExceptions = new();
 
         /// <summary>
@@ -70,7 +72,41 @@ namespace Nanoray.Pintail
         }
 
         private IProxyFactory<Context>? GetProxyFactorySync(ProxyInfo<Context> proxyInfo)
-            => this.Factories.GetValueOrDefault(proxyInfo);
+            => this.Factories.GetValueOrDefault(this.GetFactoryKey(proxyInfo));
+
+        private ProxyInfo<Context> GetFactoryKey(ProxyInfo<Context> proxyInfo)
+        {
+            if (!proxyInfo.IsReversed)
+                return proxyInfo;
+
+            if (this.Configuration.InputMappingBehavior == ProxyManagerInputMappingBehavior.Strict)
+                return new(proxyInfo.Target, proxyInfo.Proxy);
+
+            // Delegates with identical Invoke signatures have no values to convert.
+            if (this.HaveMatchingDelegateSignatures(proxyInfo.Target.Type, proxyInfo.Proxy.Type))
+                return new(proxyInfo.Target, proxyInfo.Proxy);
+
+            return proxyInfo;
+        }
+
+        private bool HaveMatchingDelegateSignatures(Type first, Type second)
+        {
+            if (!first.IsAssignableTo(typeof(Delegate)) || !second.IsAssignableTo(typeof(Delegate)))
+                return false;
+
+            var pair = new DelegateTypePair(first, second);
+            if (this.DelegateSignatureMatches.TryGetValue(pair, out bool matches))
+                return matches;
+
+            var targetInvoke = first.GetMethod("Invoke");
+            var proxyInvoke = second.GetMethod("Invoke");
+            matches = targetInvoke is not null && proxyInvoke is not null &&
+                      targetInvoke.ReturnType == proxyInvoke.ReturnType &&
+                      targetInvoke.GetParameters().Select(parameter => parameter.ParameterType)
+                          .SequenceEqual(proxyInvoke.GetParameters().Select(parameter => parameter.ParameterType));
+            this.DelegateSignatureMatches[pair] = matches;
+            return matches;
+        }
 
         /// <inheritdoc/>
         public IProxyFactory<Context> ObtainProxyFactory(ProxyInfo<Context> proxyInfo)
@@ -89,30 +125,31 @@ namespace Nanoray.Pintail
 
         private IProxyFactory<Context> ObtainProxyFactorySync(ProxyInfo<Context> proxyInfo)
         {
-            if (this.FailedProxyTypeExceptions.TryGetValue(proxyInfo, out var priorException))
+            var key = this.GetFactoryKey(proxyInfo);
+            if (this.FailedProxyTypeExceptions.TryGetValue(key, out var priorException))
                 throw new ArgumentException($"Unhandled proxy/conversion method for info: {proxyInfo}", priorException);
 
-            if (!this.Factories.TryGetValue(proxyInfo, out var factory))
+            if (!this.Factories.TryGetValue(key, out var factory))
             {
                 if (proxyInfo.Target.Type == proxyInfo.Proxy.Type)
                 {
                     factory = new NoOpProxyFactory<Context>(proxyInfo);
-                    this.Factories[proxyInfo] = factory;
+                    this.Factories[key] = factory;
                 }
                 else if (proxyInfo.Target.Type.IsEnum && proxyInfo.Proxy.Type.IsEnum)
                 {
                     factory = new EnumProxyFactory<Context>(proxyInfo);
-                    this.Factories[proxyInfo] = factory;
+                    this.Factories[key] = factory;
                 }
                 else if (proxyInfo.Target.Type.IsArray && proxyInfo.Proxy.Type.IsArray)
                 {
                     factory = new ArrayProxyFactory<Context>(proxyInfo, this.Configuration.MismatchedArrayMappingBehavior);
-                    this.Factories[proxyInfo] = factory;
+                    this.Factories[key] = factory;
                 }
                 else if (proxyInfo.Target.Type.IsConstructedGenericType && proxyInfo.Proxy.Type.IsConstructedGenericType && proxyInfo.Target.Type.GetGenericTypeDefinition() == typeof(Nullable<>) && proxyInfo.Proxy.Type.GetGenericTypeDefinition() == typeof(Nullable<>))
                 {
                     factory = new NullableProxyFactory<Context>(proxyInfo);
-                    this.Factories[proxyInfo] = factory;
+                    this.Factories[key] = factory;
                 }
                 else if (proxyInfo.Proxy.Type.IsInterface || (proxyInfo.Proxy.Type.IsAssignableTo(typeof(Delegate)) && proxyInfo.Target.Type.IsAssignableTo(typeof(Delegate))))
                 {
@@ -129,15 +166,15 @@ namespace Nanoray.Pintail
                         this.InterfaceMappabilityCache
                     );
                     factory = newFactory;
-                    this.Factories[proxyInfo] = factory;
+                    this.Factories[key] = factory;
                     try
                     {
                         newFactory.Prepare(this, this.Configuration.TypeNameProvider(this.GetModuleBuilder(proxyInfo), proxyInfo));
                     }
                     catch (Exception e)
                     {
-                        this.Factories.Remove(proxyInfo);
-                        this.FailedProxyTypeExceptions[proxyInfo] = e;
+                        this.Factories.Remove(key);
+                        this.FailedProxyTypeExceptions[key] = e;
                         throw new ArgumentException($"Unhandled proxy/conversion method for info: {proxyInfo}", e);
                     }
                 }
@@ -145,15 +182,15 @@ namespace Nanoray.Pintail
                 {
                     var newFactory = new ReconstructingProxyFactory<Context>(proxyInfo, this.Configuration.EnumMappingBehavior, this.Configuration.AccessLevelChecking, this.InterfaceMappabilityCache);
                     factory = newFactory;
-                    this.Factories[proxyInfo] = factory;
+                    this.Factories[key] = factory;
                     try
                     {
                         newFactory.Prepare();
                     }
                     catch (Exception e)
                     {
-                        this.Factories.Remove(proxyInfo);
-                        this.FailedProxyTypeExceptions[proxyInfo] = e;
+                        this.Factories.Remove(key);
+                        this.FailedProxyTypeExceptions[key] = e;
                         throw new ArgumentException($"Unhandled proxy/conversion method for info: {proxyInfo}", e);
                     }
                 }
@@ -178,9 +215,24 @@ namespace Nanoray.Pintail
 
         private IProxyFactory<Context>? TryObtainProxyFactorySync(ProxyInfo<Context> proxyInfo)
         {
-            if (this.FailedProxyTypeExceptions.ContainsKey(proxyInfo))
+            if (this.FailedProxyTypeExceptions.ContainsKey(this.GetFactoryKey(proxyInfo)))
                 return null;
             return this.ObtainProxyFactory(proxyInfo);
+        }
+
+        private readonly struct DelegateTypePair(Type first, Type second) : IEquatable<DelegateTypePair>
+        {
+            private readonly Type First = first;
+            private readonly Type Second = second;
+
+            public bool Equals(DelegateTypePair other)
+                => (this.First == other.First && this.Second == other.Second) || (this.First == other.Second && this.Second == other.First);
+
+            public override bool Equals(object? obj)
+                => obj is DelegateTypePair other && this.Equals(other);
+
+            public override int GetHashCode()
+                => this.First.GetHashCode() ^ this.Second.GetHashCode();
         }
     }
 }
