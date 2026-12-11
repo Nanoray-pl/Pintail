@@ -152,7 +152,7 @@ namespace Nanoray.Pintail
 #if DEBUG
                     Console.WriteLine($"Found {candidates.Count} candidates for {proxyMethod.DeclaringType}.{proxyMethod.Name}");
 #endif
-                    var (targetMethod, positionConversions) = TypeUtilities.RankMethods(
+                    var (targetMethod, positionConversions) = TypeUtilities.SelectBestOverload(
                         candidates,
                         proxyMethod,
                         this.ProxyInfo.Target.Type,

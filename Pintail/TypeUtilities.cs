@@ -405,7 +405,7 @@ namespace Nanoray.Pintail
                     yield return method;
         }
 
-        internal static KeyValuePair<MethodInfo, PositionConversion?[]> RankMethods(
+        internal static KeyValuePair<MethodInfo, PositionConversion?[]> SelectBestOverload(
             Dictionary<MethodInfo, PositionConversion?[]> candidates,
             MethodInfo proxyMethod,
             Type targetType,
