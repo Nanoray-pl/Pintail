@@ -1,10 +1,7 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
-using System.Text;
-using System.Threading.Tasks;
 using NUnit.Framework;
 
 namespace Nanoray.Pintail.Tests
@@ -41,6 +38,7 @@ namespace Nanoray.Pintail.Tests
                 private readonly Thing Thing = new();
 
                 public IThing Create() => this.Thing;
+                public object ReadConcrete(Thing thing) => thing;
                 public string Use(IThing thing) => $"{thing.Name}{thing.Extra}";
                 public bool TryGet(out IThing thing) { thing = this.Thing; return true; }
                 public void On(Action<IThing> callback) => callback(this.Thing);
@@ -70,6 +68,17 @@ namespace Nanoray.Pintail.Tests
             public sealed class OwnThing : IThing
             {
                 public string Name => "own";
+            }
+
+            public sealed class OwnProviderThing : Provider.IThing
+            {
+                public string Name => "own";
+                public int Extra => 0;
+            }
+
+            public interface IConcreteInputApi
+            {
+                object ReadConcrete(Provider.IThing thing);
             }
 
             public interface IHook
@@ -237,6 +246,19 @@ namespace Nanoray.Pintail.Tests
             Assert.Throws<ArgumentException>(() => manager.ObtainProxy<Consumer.IListApi>(new Provider.Api()));
             Assert.Throws<ArgumentException>(() => manager.ObtainProxy<Consumer.IPickerApi>(new Provider.Api()));
             Assert.Throws<ArgumentException>(() => manager.ObtainProxy<Consumer.ISwapApi>(new Provider.Api()));
+        }
+
+        [Test]
+        public void TestEagerStrictConcreteInputUsesRuntimeType()
+        {
+            var api = this.ObtainApiProxy<Consumer.IConcreteInputApi>(
+                ProxyManagerProxyPrepareBehavior.Eager,
+                ProxyManagerInputMappingBehavior.Strict
+            );
+            Provider.IThing thing = new Provider.Thing();
+
+            Assert.AreSame(thing, api.ReadConcrete(thing));
+            Assert.Throws<ArgumentException>(() => api.ReadConcrete(new Consumer.OwnProviderThing()));
         }
 
         [Test]

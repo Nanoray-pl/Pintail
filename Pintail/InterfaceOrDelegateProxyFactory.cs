@@ -604,7 +604,10 @@ namespace Nanoray.Pintail
 
             if (prepareForward && (!checkMappability || this.IsMappable(proxyInfo, TypeUtilities.MethodTypeAssignability.AssignFrom)))
                 manager.ObtainProxyFactory(proxyInfo);
-            if (prepareReverse && (!checkMappability || ((proxyInfo.Target.Type.IsInterface || areBothDelegates) && this.IsMappable(proxyInfo, TypeUtilities.MethodTypeAssignability.AssignTo))))
+
+            // An interface input may already contain an instance of the required concrete type.
+            bool canPrepareReverse = !isProxyInterface || proxyInfo.Target.Type.IsInterface;
+            if (prepareReverse && canPrepareReverse && (!checkMappability || this.IsMappable(proxyInfo, TypeUtilities.MethodTypeAssignability.AssignTo)))
                 manager.ObtainProxyFactory(proxyInfo.Reversed());
         }
 
