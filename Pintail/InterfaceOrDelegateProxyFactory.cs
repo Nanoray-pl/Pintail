@@ -128,10 +128,13 @@ namespace Nanoray.Pintail
             bool includePrivate = this.AccessLevelChecking == AccessLevelChecking.Disabled;
             foreach (var proxyMethod in allProxyMethods)
             {
+                bool hasDefaultImplementation = proxyMethod is { IsAbstract: false, DeclaringType.IsInterface: true };
+                // A round-trip-only match cannot replace a default body that accepts ordinary arguments.
+                var inputMappingBehavior = hasDefaultImplementation ? ProxyManagerInputMappingBehavior.Strict : this.InputMappingBehavior;
                 var candidates = new Dictionary<MethodInfo, TypeUtilities.PositionConversion?[]>();
                 foreach (var targetMethod in allTargetMethods)
                 {
-                    var positionConversions = TypeUtilities.MatchProxyMethod(targetMethod, proxyMethod, this.EnumMappingBehavior, this.InputMappingBehavior, recursionTypes, this.InterfaceMappabilityCache, includePrivate, this.IsReversed);
+                    var positionConversions = TypeUtilities.MatchProxyMethod(targetMethod, proxyMethod, this.EnumMappingBehavior, inputMappingBehavior, recursionTypes, this.InterfaceMappabilityCache, includePrivate, this.IsReversed);
                     if (positionConversions is null)
                         continue;
 
@@ -153,14 +156,14 @@ namespace Nanoray.Pintail
                         candidates,
                         proxyMethod,
                         this.ProxyInfo.Target.Type,
-                        this.InputMappingBehavior == ProxyManagerInputMappingBehavior.AllowRoundTrip
+                        inputMappingBehavior == ProxyManagerInputMappingBehavior.AllowRoundTrip
                             ? candidate => TypeUtilities.MatchProxyMethod(candidate, proxyMethod, this.EnumMappingBehavior, ProxyManagerInputMappingBehavior.Strict, recursionTypes, this.InterfaceMappabilityCache, includePrivate, reversed: false) is not null
                             : null
                     );
 
                     methodsToProxy.Add(new(proxyMethod, targetMethod, positionConversions));
                 }
-                else if (proxyMethod is { IsAbstract: false, DeclaringType.IsInterface: true })
+                else if (hasDefaultImplementation)
                 {
                     var positionConversions = TypeUtilities.MatchProxyMethod(proxyMethod, proxyMethod, this.EnumMappingBehavior, this.InputMappingBehavior, recursionTypes, this.InterfaceMappabilityCache, includePrivate, this.IsReversed);
                     if (positionConversions is null)

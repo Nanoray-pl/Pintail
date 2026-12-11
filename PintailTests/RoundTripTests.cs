@@ -91,6 +91,17 @@ namespace Nanoray.Pintail.Tests
                 public string ChooseAmbiguous(ISpecificThing left, ISmallThing right) => "left";
                 public string ChooseAmbiguous(ISmallThing left, ISpecificThing right) => "right";
             }
+
+            public sealed class RoundTripOnlyHook
+            {
+                public string Choose(IThing value) => "round trip";
+            }
+
+            public sealed class CompatibleHook
+            {
+                public string Choose(IThing value) => "round trip";
+                public string Choose(ISmallThing other) => "ordinary";
+            }
         }
 
         public static class Consumer
@@ -141,6 +152,11 @@ namespace Nanoray.Pintail.Tests
             public interface IAmbiguousOverloadApi
             {
                 string ChooseAmbiguous(Provider.IThing left, Provider.IThing right);
+            }
+
+            public interface IOptionalHook
+            {
+                string Choose(IThing value) => "default";
             }
 
             public interface IHook
@@ -371,6 +387,24 @@ namespace Nanoray.Pintail.Tests
             Assert.That(exception!.InnerException, Is.TypeOf<AmbiguousMatchException>());
             Assert.That(exception.InnerException!.Message, Does.Contain("ChooseAmbiguous")
                 .And.Contain("ISpecificThing, ISmallThing").And.Contain("ISmallThing, ISpecificThing"));
+        }
+
+        [Test]
+        public void TestOptionalHookUsesDefaultWhenOnlyMatchRequiresRoundTrip([Values] ProxyManagerProxyPrepareBehavior prepareBehavior)
+        {
+            var manager = this.CreateProxyManager(prepareBehavior, ProxyManagerInputMappingBehavior.AllowRoundTrip);
+            Assert.IsTrue(manager.TryProxy<Consumer.IOptionalHook>(new Provider.RoundTripOnlyHook(), out var hook));
+
+            Assert.AreEqual("default", hook!.Choose(new Consumer.OwnThing()));
+        }
+
+        [Test]
+        public void TestOptionalHookUsesOrdinaryMatchOverRoundTripMatch([Values] ProxyManagerProxyPrepareBehavior prepareBehavior)
+        {
+            var manager = this.CreateProxyManager(prepareBehavior, ProxyManagerInputMappingBehavior.AllowRoundTrip);
+            Assert.IsTrue(manager.TryProxy<Consumer.IOptionalHook>(new Provider.CompatibleHook(), out var hook));
+
+            Assert.AreEqual("ordinary", hook!.Choose(new Consumer.OwnThing()));
         }
 
         [Test]
