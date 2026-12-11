@@ -234,7 +234,7 @@ namespace Nanoray.Pintail
             if (returnTypeResult == MatchingTypesResult.False && inputMappingBehavior == ProxyManagerInputMappingBehavior.AllowRoundTrip && reversed && CanBeRoundTripped(targetMethod.ReturnType))
                 returnTypeResult = AreTypesMatching(targetMethod.ReturnType, proxyMethod.ReturnType, MethodTypeAssignability.AssignTo, enumMappingBehavior, inputMappingBehavior, assumeMappableIfRecursed, interfaceMappabilityCache, includePrivate, reversed);
 
-            switch(returnTypeResult)
+            switch (returnTypeResult)
             {
                 case MatchingTypesResult.False:
                     return null;
@@ -272,7 +272,7 @@ namespace Nanoray.Pintail
                     parameterResult = (MatchingTypesResult)Math.Min((int)parameterResult, (int)outResult);
                 }
 
-                switch(parameterResult)
+                switch (parameterResult)
                 {
                     case MatchingTypesResult.False:
                         return null;

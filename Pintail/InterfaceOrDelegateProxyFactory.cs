@@ -16,6 +16,7 @@ namespace Nanoray.Pintail
         public static readonly MethodInfo StringTypeDictionarySetItemMethod = typeof(Dictionary<string, Type>).GetMethod("set_Item")!;
         public static readonly MethodInfo GetTypeFromHandleMethod = typeof(Type).GetMethod(nameof(Type.GetTypeFromHandle))!;
         public static readonly MethodInfo ProxyTargetInstanceGetter = typeof(IProxyObject.IWithProxyTargetInstanceProperty).GetProperty(nameof(IProxyObject.IWithProxyTargetInstanceProperty.ProxyTargetInstance))!.GetGetMethod()!;
+        public static readonly MethodInfo InternalProxyTargetInstanceGetter = typeof(IInternalProxyObject).GetProperty(nameof(IInternalProxyObject.ProxyTargetInstance))!.GetGetMethod()!;
         public static readonly ConstructorInfo IgnoresAccessChecksToAttributeCtor = typeof(IgnoresAccessChecksToAttribute).GetConstructor([typeof(string)])!;
     }
 
@@ -27,7 +28,6 @@ namespace Nanoray.Pintail
         private static readonly MethodInfo UnproxyOrObtainProxyMethod = typeof(ProxyGlue<Context>).GetMethod(nameof(ProxyGlue<Context>.UnproxyOrObtainProxy))!;
         private static readonly MethodInfo MapArrayContentsMethod = typeof(ProxyGlue<Context>).GetMethod(nameof(ProxyGlue<Context>.MapArrayContents))!;
         private static readonly MethodInfo ProxyInfoListGetMethod = typeof(List<ProxyInfo<Context>>).GetProperty("Item")!.GetGetMethod()!;
-        private static readonly MethodInfo InternalProxyTargetInstanceGetter = typeof(IInternalProxyObject).GetProperty(nameof(IInternalProxyObject.ProxyTargetInstance))!.GetGetMethod()!;
         private static readonly MethodInfo ProxyTargetInstanceGetter = typeof(IProxyObject.IWithProxyInfoProperty<Context>).GetProperty(nameof(IProxyObject.IWithProxyInfoProperty<Context>.ProxyInfo))!.GetGetMethod()!;
 
         public ProxyInfo<Context> ProxyInfo { get; }
@@ -271,7 +271,7 @@ namespace Nanoray.Pintail
                 var markerInterfaceType = typeof(IInternalProxyObject);
                 proxyBuilder.AddInterfaceImplementation(markerInterfaceType);
 
-                var proxyTargetInstanceGetter = InternalProxyTargetInstanceGetter;
+                var proxyTargetInstanceGetter = InterfaceOrDelegateProxyFactory.InternalProxyTargetInstanceGetter;
                 var methodBuilder = proxyBuilder.DefineMethod(proxyTargetInstanceGetter.Name, MethodAttributes.Public | MethodAttributes.Final | MethodAttributes.Virtual);
                 methodBuilder.SetParameters();
                 methodBuilder.SetReturnType(typeof(object));
