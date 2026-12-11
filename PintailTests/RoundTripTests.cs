@@ -62,6 +62,29 @@ namespace Nanoray.Pintail.Tests
                 string Name { get; }
             }
 
+            public sealed class RefApi(ISmallThing? replacement = null)
+            {
+                public int Calls { get; private set; }
+
+                public void Update(ref ISmallThing value)
+                {
+                    this.Calls++;
+                    if (replacement is not null)
+                        value = replacement;
+                }
+            }
+
+            public sealed class NarrowRefThing : ISmallThing
+            {
+                public string Name => "narrow";
+            }
+
+            public sealed class CompatibleRefThing : ISmallThing, Consumer.IWideRefThing
+            {
+                public string Name => "compatible";
+                public int Extra => 42;
+            }
+
             public interface ISpecificThing : ISmallThing
             {
                 int Extra { get; }
@@ -125,6 +148,23 @@ namespace Nanoray.Pintail.Tests
             public interface IConcreteInputApi
             {
                 object ReadConcrete(Provider.IThing thing);
+            }
+
+            public interface IWideRefThing
+            {
+                string Name { get; }
+                int Extra { get; }
+            }
+
+            public sealed class WideRefThing : IWideRefThing
+            {
+                public string Name => "wide";
+                public int Extra => 42;
+            }
+
+            public interface IWideRefApi
+            {
+                void Update(ref IWideRefThing value);
             }
 
             public interface INamedOverloadApi
@@ -392,7 +432,7 @@ namespace Nanoray.Pintail.Tests
         [Test]
         public void TestOptionalHookUsesDefaultWhenOnlyMatchRequiresRoundTrip([Values] ProxyManagerProxyPrepareBehavior prepareBehavior)
         {
-            var manager = this.CreateProxyManager(prepareBehavior, ProxyManagerInputMappingBehavior.AllowRoundTrip);
+            var manager = this.CreateProxyManager(prepareBehavior);
             Assert.IsTrue(manager.TryProxy<Consumer.IOptionalHook>(new Provider.RoundTripOnlyHook(), out var hook));
 
             Assert.AreEqual("default", hook!.Choose(new Consumer.OwnThing()));
@@ -401,7 +441,7 @@ namespace Nanoray.Pintail.Tests
         [Test]
         public void TestOptionalHookUsesOrdinaryMatchOverRoundTripMatch([Values] ProxyManagerProxyPrepareBehavior prepareBehavior)
         {
-            var manager = this.CreateProxyManager(prepareBehavior, ProxyManagerInputMappingBehavior.AllowRoundTrip);
+            var manager = this.CreateProxyManager(prepareBehavior);
             Assert.IsTrue(manager.TryProxy<Consumer.IOptionalHook>(new Provider.CompatibleHook(), out var hook));
 
             Assert.AreEqual("ordinary", hook!.Choose(new Consumer.OwnThing()));
@@ -551,7 +591,7 @@ namespace Nanoray.Pintail.Tests
         {
             Assert.Throws<ArgumentException>(() =>
             {
-                var api = this.ObtainApiProxy<Consumer.IUnrelatedApi>(prepareBehavior);
+                _ = this.ObtainApiProxy<Consumer.IUnrelatedApi>(prepareBehavior);
             });
         }
 
@@ -560,7 +600,7 @@ namespace Nanoray.Pintail.Tests
         {
             Assert.Throws<ArgumentException>(() =>
             {
-                var api = this.ObtainApiProxy<Consumer.IBiggerOutApi>(prepareBehavior);
+                _ = this.ObtainApiProxy<Consumer.IBiggerOutApi>(prepareBehavior);
             });
         }
 
@@ -574,12 +614,60 @@ namespace Nanoray.Pintail.Tests
         }
 
         [Test]
+        public void TestRefRoundTripPreservesOriginalValue([Values] ProxyManagerProxyPrepareBehavior prepareBehavior)
+        {
+            var manager = this.CreateProxyManager(prepareBehavior);
+            var api = manager.ObtainProxy<Consumer.IWideRefApi>(new Provider.RefApi());
+            var original = new Consumer.WideRefThing();
+            Consumer.IWideRefThing value = original;
+
+            api.Update(ref value);
+
+            Assert.AreSame(original, value);
+        }
+
+        [Test]
+        public void TestRefRoundTripAcceptsCompatibleReplacement([Values] ProxyManagerProxyPrepareBehavior prepareBehavior)
+        {
+            var manager = this.CreateProxyManager(prepareBehavior);
+            var replacement = new Provider.CompatibleRefThing();
+            var api = manager.ObtainProxy<Consumer.IWideRefApi>(new Provider.RefApi(replacement));
+            Consumer.IWideRefThing value = new Consumer.WideRefThing();
+
+            api.Update(ref value);
+
+            Assert.AreSame(replacement, value);
+        }
+
+        [Test]
+        public void TestRefRoundTripRejectsIncompatibleReplacementAfterCall([Values] ProxyManagerProxyPrepareBehavior prepareBehavior)
+        {
+            var manager = this.CreateProxyManager(prepareBehavior);
+            var provider = new Provider.RefApi(new Provider.NarrowRefThing());
+            var api = manager.ObtainProxy<Consumer.IWideRefApi>(provider);
+            var original = new Consumer.WideRefThing();
+            Consumer.IWideRefThing value = original;
+
+            Assert.Throws<ArgumentException>(() => api.Update(ref value));
+            Assert.AreEqual(1, provider.Calls);
+            Assert.AreSame(original, value);
+        }
+
+        [Test]
+        public void TestStrictRefRequiresCompatibleOutputType([Values] ProxyManagerProxyPrepareBehavior prepareBehavior)
+        {
+            var manager = this.CreateProxyManager(prepareBehavior, ProxyManagerInputMappingBehavior.Strict);
+            Assert.Throws<ArgumentException>(() => manager.ObtainProxy<Consumer.IWideRefApi>(new Provider.RefApi()));
+        }
+
+        [Test]
         public void TestExtendedRefParameter([Values] ProxyManagerProxyPrepareBehavior prepareBehavior)
         {
-            Assert.Throws<ArgumentException>(() =>
-            {
-                var api = this.ObtainApiProxy<Consumer.IBiggerSwapApi>(prepareBehavior);
-            });
+            var api = this.ObtainApiProxy<Consumer.IBiggerSwapApi>(prepareBehavior);
+            Consumer.IBiggerThing thing = null!;
+
+            Assert.Throws<ArgumentException>(() => api.Swap(ref thing));
+            Assert.IsNull(thing);
         }
 
         [Test]
@@ -606,7 +694,7 @@ namespace Nanoray.Pintail.Tests
         public void TestReturnValuesAreStillStrict([Values] ProxyManagerProxyPrepareBehavior prepareBehavior)
         {
             var manager = this.CreateProxyManager(prepareBehavior);
-            Assert.Throws<ArgumentException>(() => manager.ObtainProxy<Consumer.IBiggerReturnApi>(new Provider.Api())!.Create());
+            Assert.Throws<ArgumentException>(() => manager.ObtainProxy<Consumer.IBiggerReturnApi>(new Provider.Api()).Create());
         }
     }
 }

@@ -223,10 +223,10 @@ namespace Nanoray.Pintail
 
             if (targetMethod.Name != proxyMethod.Name)
                 return null;
-            if (targetMethod.GetGenericArguments().Length != proxyMethodGenericArguments!.Length)
+            if (targetMethod.GetGenericArguments().Length != proxyMethodGenericArguments.Length)
                 return null;
             var mParameters = targetMethod.GetParameters();
-            if (mParameters.Length != proxyMethodParameters!.Length)
+            if (mParameters.Length != proxyMethodParameters.Length)
                 return null;
             var positionConversions = new PositionConversion?[mParameters.Length + 1]; // 0 = return type; n + 1 = parameter position n
 
@@ -267,7 +267,10 @@ namespace Nanoray.Pintail
                 if (parameterFlow.HasFlag(ParameterFlow.Out))
                 {
                     var outResult = Match(MethodTypeAssignability.AssignFrom);
-                    if (outResult == MatchingTypesResult.False && inputMappingBehavior == ProxyManagerInputMappingBehavior.AllowRoundTrip && reversed && CanBeRoundTripped(targetParameterType))
+                    bool bothRef = mParameters[i] is { IsIn: false, IsOut: false } && proxyMethodParameters[i] is { IsIn: false, IsOut: false };
+                    // A ref argument can return the original value or a compatible replacement.
+                    if (outResult == MatchingTypesResult.False && inputMappingBehavior == ProxyManagerInputMappingBehavior.AllowRoundTrip &&
+                        (reversed || bothRef) && CanBeRoundTripped(targetParameterType))
                         outResult = Match(MethodTypeAssignability.AssignTo);
                     parameterResult = (MatchingTypesResult)Math.Min((int)parameterResult, (int)outResult);
                 }

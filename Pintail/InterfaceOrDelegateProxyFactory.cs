@@ -566,6 +566,8 @@ namespace Nanoray.Pintail
                                 ConvertIfNeededAndStore(targetLocals[i]!, proxyLocals[i]!, parameterTargetToArgProxyInfoIndexes[i], isReverse: false);
                                 il.Emit(OpCodes.Ldarg, i + 1);
                                 il.Emit(OpCodes.Ldloc, proxyLocals[i]!);
+                                if (proxyLocals[i]!.LocalType is { IsValueType: false, IsGenericParameter: false } outputType)
+                                    il.Emit(OpCodes.Castclass, outputType);
                                 il.Emit(OpCodes.Stind_Ref);
                             }
                             else if (argTypes[i].IsArray)
