@@ -56,6 +56,41 @@ namespace Nanoray.Pintail.Tests
                 public event Action<IThing>? Changed;
                 public void Fire() => this.Changed?.Invoke(this.Thing);
             }
+
+            public interface ISmallThing
+            {
+                string Name { get; }
+            }
+
+            public interface ISpecificThing : ISmallThing
+            {
+                int Extra { get; }
+            }
+
+            public interface IGenericOverloadApi
+            {
+                string ChooseGeneric<T>(ISmallThing value, T detail);
+            }
+
+            public sealed class GenericOverloadApi : IGenericOverloadApi
+            {
+                public string ChooseGeneric<T>(ISmallThing value, T detail) => $"{value.Name}: {detail}";
+            }
+
+            public sealed class OverloadApi
+            {
+                public IThing Create() => new Thing();
+                public string ChooseByName(ISmallThing other) => "ordinary";
+                public string ChooseByName(IThing value) => "round trip";
+                public string ChooseWithSameName(ISmallThing value) => "ordinary";
+                public string ChooseWithSameName(IThing value) => "round trip";
+                public string ChooseByType(Consumer.IThing other, ISmallThing detail) => "exact type";
+                public string ChooseByType(ISmallThing value, ISmallThing detail) => "matching name";
+                public string ChooseMoreSpecific(ISmallThing value) => "small";
+                public string ChooseMoreSpecific(ISpecificThing value) => "specific";
+                public string ChooseAmbiguous(ISpecificThing left, ISmallThing right) => "left";
+                public string ChooseAmbiguous(ISmallThing left, ISpecificThing right) => "right";
+            }
         }
 
         public static class Consumer
@@ -79,6 +114,33 @@ namespace Nanoray.Pintail.Tests
             public interface IConcreteInputApi
             {
                 object ReadConcrete(Provider.IThing thing);
+            }
+
+            public interface INamedOverloadApi
+            {
+                IThing Create();
+                string ChooseByName(IThing value);
+                string ChooseWithSameName(IThing value);
+            }
+
+            public interface ISpecificOverloadApi
+            {
+                string ChooseMoreSpecific(Provider.IThing value);
+            }
+
+            public interface IPartiallyExactOverloadApi
+            {
+                string ChooseByType(IThing value, IThing detail);
+            }
+
+            public interface IGenericOverloadApi
+            {
+                string ChooseGeneric<T>(IThing value, T detail);
+            }
+
+            public interface IAmbiguousOverloadApi
+            {
+                string ChooseAmbiguous(Provider.IThing left, Provider.IThing right);
             }
 
             public interface IHook
@@ -259,6 +321,56 @@ namespace Nanoray.Pintail.Tests
 
             Assert.AreSame(thing, api.ReadConcrete(thing));
             Assert.Throws<ArgumentException>(() => api.ReadConcrete(new Consumer.OwnProviderThing()));
+        }
+
+        [Test]
+        public void TestRoundTripOverloadUsesParameterNamesBeforeOrdinaryMatch([Values] ProxyManagerProxyPrepareBehavior prepareBehavior)
+        {
+            var manager = this.CreateProxyManager(prepareBehavior);
+            var api = manager.ObtainProxy<Consumer.INamedOverloadApi>(new Provider.OverloadApi());
+
+            Assert.AreEqual("round trip", api.ChooseByName(api.Create()));
+            Assert.AreEqual("ordinary", api.ChooseWithSameName(new Consumer.OwnThing()));
+        }
+
+        [Test]
+        public void TestPartialExactTypeMatchWinsOverParameterNames([Values] ProxyManagerInputMappingBehavior inputMappingBehavior)
+        {
+            var manager = this.CreateProxyManager(ProxyManagerProxyPrepareBehavior.Eager, inputMappingBehavior);
+            var api = manager.ObtainProxy<Consumer.IPartiallyExactOverloadApi>(new Provider.OverloadApi());
+            var value = new Consumer.OwnThing();
+
+            Assert.AreEqual("exact type", api.ChooseByType(value, value));
+        }
+
+        [Test]
+        public void TestOverloadPrefersMoreSpecificParameter([Values] ProxyManagerInputMappingBehavior inputMappingBehavior)
+        {
+            var manager = this.CreateProxyManager(ProxyManagerProxyPrepareBehavior.Eager, inputMappingBehavior);
+            var api = manager.ObtainProxy<Consumer.ISpecificOverloadApi>(new Provider.OverloadApi());
+
+            Assert.AreEqual("specific", api.ChooseMoreSpecific(new Provider.Thing()));
+        }
+
+        [Test]
+        public void TestGenericInterfaceDeclarationDoesNotDuplicateItsImplementation([Values] ProxyManagerInputMappingBehavior inputMappingBehavior)
+        {
+            var manager = this.CreateProxyManager(ProxyManagerProxyPrepareBehavior.Eager, inputMappingBehavior);
+            var api = manager.ObtainProxy<Consumer.IGenericOverloadApi>(new Provider.GenericOverloadApi());
+
+            Assert.AreEqual("own: 42", api.ChooseGeneric(new Consumer.OwnThing(), 42));
+        }
+
+        [Test]
+        public void TestOverloadsWithConflictingSpecificityAreAmbiguous([Values] ProxyManagerInputMappingBehavior inputMappingBehavior)
+        {
+            var manager = this.CreateProxyManager(ProxyManagerProxyPrepareBehavior.Eager, inputMappingBehavior);
+
+            var exception = Assert.Throws<ArgumentException>(() =>
+                manager.ObtainProxy<Consumer.IAmbiguousOverloadApi>(new Provider.OverloadApi()));
+            Assert.That(exception!.InnerException, Is.TypeOf<AmbiguousMatchException>());
+            Assert.That(exception.InnerException!.Message, Does.Contain("ChooseAmbiguous")
+                .And.Contain("ISpecificThing, ISmallThing").And.Contain("ISmallThing, ISpecificThing"));
         }
 
         [Test]

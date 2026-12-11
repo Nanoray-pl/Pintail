@@ -124,12 +124,14 @@ namespace Nanoray.Pintail
 
             // proxy methods
             var relatedProxyInfos = new List<ProxyInfo<Context>> { this.ProxyInfo };
+            var recursionTypes = ImmutableHashSet.Create(this.ProxyInfo.Target.Type, this.ProxyInfo.Proxy.Type);
+            bool includePrivate = this.AccessLevelChecking == AccessLevelChecking.Disabled;
             foreach (var proxyMethod in allProxyMethods)
             {
                 var candidates = new Dictionary<MethodInfo, TypeUtilities.PositionConversion?[]>();
                 foreach (var targetMethod in allTargetMethods)
                 {
-                    var positionConversions = TypeUtilities.MatchProxyMethod(targetMethod, proxyMethod, this.EnumMappingBehavior, this.InputMappingBehavior, ImmutableHashSet.Create(this.ProxyInfo.Target.Type, this.ProxyInfo.Proxy.Type), this.InterfaceMappabilityCache, this.AccessLevelChecking == AccessLevelChecking.Disabled, this.IsReversed);
+                    var positionConversions = TypeUtilities.MatchProxyMethod(targetMethod, proxyMethod, this.EnumMappingBehavior, this.InputMappingBehavior, recursionTypes, this.InterfaceMappabilityCache, includePrivate, this.IsReversed);
                     if (positionConversions is null)
                         continue;
 
@@ -147,13 +149,20 @@ namespace Nanoray.Pintail
 #if DEBUG
                     Console.WriteLine($"Found {candidates.Count} candidates for {proxyMethod.DeclaringType}.{proxyMethod.Name}");
 #endif
-                    var (targetMethod, positionConversions) = TypeUtilities.RankMethods(candidates, proxyMethod).First();
+                    var (targetMethod, positionConversions) = TypeUtilities.RankMethods(
+                        candidates,
+                        proxyMethod,
+                        this.ProxyInfo.Target.Type,
+                        this.InputMappingBehavior == ProxyManagerInputMappingBehavior.AllowRoundTrip
+                            ? candidate => TypeUtilities.MatchProxyMethod(candidate, proxyMethod, this.EnumMappingBehavior, ProxyManagerInputMappingBehavior.Strict, recursionTypes, this.InterfaceMappabilityCache, includePrivate, reversed: false) is not null
+                            : null
+                    );
 
                     methodsToProxy.Add(new(proxyMethod, targetMethod, positionConversions));
                 }
                 else if (proxyMethod is { IsAbstract: false, DeclaringType.IsInterface: true })
                 {
-                    var positionConversions = TypeUtilities.MatchProxyMethod(proxyMethod, proxyMethod, this.EnumMappingBehavior, this.InputMappingBehavior, ImmutableHashSet.Create(this.ProxyInfo.Target.Type, this.ProxyInfo.Proxy.Type), this.InterfaceMappabilityCache, this.AccessLevelChecking == AccessLevelChecking.Disabled, this.IsReversed);
+                    var positionConversions = TypeUtilities.MatchProxyMethod(proxyMethod, proxyMethod, this.EnumMappingBehavior, this.InputMappingBehavior, recursionTypes, this.InterfaceMappabilityCache, includePrivate, this.IsReversed);
                     if (positionConversions is null)
                     {
                         this.EarlyNoMatchingMethodHandler?.Invoke(this.ProxyInfo, proxyMethod);

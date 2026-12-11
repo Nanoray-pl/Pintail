@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/Solution Items/">
     <File Path=".editorconfig" />
+    <File Path="docs/release-notes.md" />
   </Folder>
   <Project Path="Pintail/Pintail.csproj" />
   <Project Path="PintailTests/PintailTests.csproj" />

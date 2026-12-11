@@ -402,68 +402,86 @@ namespace Nanoray.Pintail
                     yield return method;
         }
 
-        internal static IEnumerable<KeyValuePair<MethodInfo, PositionConversion?[]>> RankMethods(
+        internal static KeyValuePair<MethodInfo, PositionConversion?[]> RankMethods(
             Dictionary<MethodInfo, PositionConversion?[]> candidates,
-            MethodInfo proxyMethod
+            MethodInfo proxyMethod,
+            Type targetType,
+            Func<MethodInfo, bool>? isOrdinaryMatch
         )
         {
             if (candidates.Count == 1)
-                return candidates;
+                return candidates.First();
 
-            // Favor methods where the names match.
-            var nameMatches = candidates.Where(kvp => AreAllParamNamesMatching(kvp.Key, proxyMethod)).ToList();
-            if (nameMatches.Count == 1)
-                return nameMatches;
-            else if (nameMatches.Count == 0) // No name matches, all will be considered equally.
-                nameMatches = candidates.ToList();
+            int bestExactParameterCount = -1;
+            var matches = new List<MethodInfo>();
+            foreach (var (method, conversions) in candidates)
+            {
+                // Position zero is the return value.
+                int exactParameterCount = conversions.Skip(1).Count(conversion => conversion is null);
+                if (exactParameterCount < bestExactParameterCount)
+                    continue;
+                if (exactParameterCount > bestExactParameterCount)
+                {
+                    matches.Clear();
+                    bestExactParameterCount = exactParameterCount;
+                }
+                matches.Add(method);
+            }
 
-            // okay, we seem to have multiple. Let's try ranking them.
-            // first ordering by their description length... this sounds dumb, but more specific methods are likely to be better matches
-            // grasping at straws here
-            nameMatches = nameMatches
-                .OrderByDescending(m => m.ToString().Length)
-                .ToList();
-            nameMatches.Sort((a, b) => CompareTwoMethods(a.Key, b.Key));
-            return nameMatches;
+            var nameMatches = matches.Where(method => AreAllParamNamesMatching(method, proxyMethod)).ToList();
+            if (nameMatches.Count > 0)
+                matches = nameMatches;
+
+            if (matches.Count > 1 && isOrdinaryMatch is not null)
+            {
+                var ordinaryMatches = matches.Where(isOrdinaryMatch).ToList();
+                if (ordinaryMatches.Count > 0)
+                    matches = ordinaryMatches;
+            }
+
+            if (matches.Count > 1 && !targetType.IsInterface && !targetType.IsArray && !targetType.ContainsGenericParameters)
+            {
+                // Reflection can expose the same implementation through its class and interface declarations.
+                matches = matches.GroupBy(method => GetImplementation(targetType, method))
+                    .Select(group => group.FirstOrDefault(method => method.DeclaringType?.IsInterface == false) ?? group.First())
+                    .ToList();
+            }
+
+            var best = matches.Where(method => !matches.Any(other => IsMoreSpecific(other, method))).ToList();
+            if (best.Count == 1)
+                return new(best[0], candidates[best[0]]);
+
+            var signatures = best.Select(method => $"{method.DeclaringType}: {method}").OrderBy(signature => signature, StringComparer.Ordinal);
+            throw new AmbiguousMatchException($"Multiple overloads match {proxyMethod.DeclaringType}: {proxyMethod}. Candidates: {string.Join("; ", signatures)}.");
         }
 
         private static bool AreAllParamNamesMatching(MethodInfo target, MethodInfo proxy)
-            => target.GetParameters().Zip(proxy.GetParameters(), (a, b) => (a, b)).All((pair) => pair.a.Name == pair.b.Name);
+            => target.GetParameters().Zip(proxy.GetParameters(), (a, b) => (a, b)).All(pair => pair.a.Name == pair.b.Name);
 
-        /// <summary>
-        /// Compares two methods to see which is the "better" overload.
-        /// </summary>
-        /// <param name="methodA">First method</param>
-        /// <param name="methodB">Second method.</param>
-        /// <returns>-1 if the first is better, 1 if the second is better.</returns>
-        /// <exception cref="AmbiguousMatchException">It is not possible to resolve the two.</exception>
-        /// <remarks>A method is considered better if all of its parameters' types can be assigned to
-        /// the other method's params and there's at least one param that's "better".</remarks>
-        private static int CompareTwoMethods(MethodInfo methodA, MethodInfo methodB)
+        private static MethodInfo GetImplementation(Type targetType, MethodInfo method)
         {
-            int direction = 0;
-            foreach (var (paramA, paramB) in methodA.GetParameters().Zip(methodB.GetParameters()))
+            if (method.DeclaringType is { IsInterface: true } interfaceType)
             {
-                if (paramA.ParameterType == paramB.ParameterType)
+                var map = targetType.GetInterfaceMap(interfaceType);
+                int index = Array.IndexOf(map.InterfaceMethods, method);
+                if (index >= 0)
+                    return map.TargetMethods[index].GetBaseDefinition();
+            }
+            return method.GetBaseDefinition();
+        }
+
+        private static bool IsMoreSpecific(MethodInfo method, MethodInfo other)
+        {
+            bool hasMoreSpecificParameter = false;
+            foreach (var (parameter, otherParameter) in method.GetParameters().Zip(other.GetParameters()))
+            {
+                if (parameter.ParameterType == otherParameter.ParameterType)
                     continue;
-
-                if (paramA.ParameterType.IsAssignableTo(paramB.ParameterType))
-                    direction--;
-                else if (paramA.ParameterType.IsAssignableFrom(paramB.ParameterType))
-                    direction++;
+                if (!parameter.ParameterType.IsAssignableTo(otherParameter.ParameterType))
+                    return false;
+                hasMoreSpecificParameter = true;
             }
-
-            if (direction == 0)
-            {
-                if (methodA.DeclaringType == methodB.DeclaringType) // somehow you gave me the same method???
-                    return 0;
-                if (methodA.DeclaringType!.IsAssignableTo(methodB.DeclaringType))
-                    return -1;
-                if (methodA.DeclaringType!.IsAssignableFrom(methodB.DeclaringType))
-                    return 1;
-                return 0;
-            }
-            return direction;
+            return hasMoreSpecificParameter || (method.DeclaringType != other.DeclaringType && method.DeclaringType!.IsAssignableTo(other.DeclaringType));
         }
     }
 

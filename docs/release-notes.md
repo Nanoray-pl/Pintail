@@ -2,6 +2,10 @@
 
 # Release notes
 
+## Upcoming release
+
+* Improved overload resolution when matching methods requires proxying.
+
 ## 2.9.2
 Released 12 January 2026.
 
