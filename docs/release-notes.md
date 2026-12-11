@@ -4,7 +4,9 @@
 
 ## Upcoming release
 
+* Added opt-in `AllowRoundTrip` input mapping for passing partially proxied values back across API boundaries. Caller-created values that cannot be mapped are rejected at call time.
 * Improved overload resolution when matching methods requires proxying.
+* Fixed delegate unwrapping, `out` parameter matching, and eager preparation of input proxies. By default, `ref` parameters must now map in both directions when the proxy is created.
 
 ## 2.9.2
 Released 12 January 2026.

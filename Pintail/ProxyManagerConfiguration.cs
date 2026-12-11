@@ -93,10 +93,9 @@ namespace Nanoray.Pintail
         Strict,
 
         /// <summary>
-        /// Allow types which are only proxiable in the reverse direction. Invalid values will be rejected at runtime.
-        /// This allows the proxying side to declare only a subset of an interface while remaining able to pass values
-        /// it received from the proxy back into the proxy.
+        /// Allows the caller to pass values received through a partial interface proxy back to the original side.
         /// </summary>
+        /// <remarks>Caller-created values that cannot be mapped to the receiving type are rejected when the method is called.</remarks>
         AllowRoundTrip
     }
 
